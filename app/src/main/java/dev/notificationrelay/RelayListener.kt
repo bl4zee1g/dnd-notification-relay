@@ -5,12 +5,22 @@ import android.app.NotificationManager
 import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import android.util.Log
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 class RelayListener : NotificationListenerService() {
 
     private val executor: ExecutorService = Executors.newSingleThreadExecutor()
+
+    /**
+     * True while the system's "USB debugging connected" notification is posted, i.e. while an
+     * adb host is attached. scrcpy runs through adb, so this is the closest signal to "phone is
+     * mirrored on the computer right now": the scrcpy server runs as uid shell and /proc is
+     * mounted hidepid=invisible, so its process is invisible to this app.
+     */
+    private val adbConnected = AtomicBoolean(false)
 
     /** Fingerprint of (package, title, body) -> time it was last forwarded. */
     private val recentlySent = object : LinkedHashMap<Int, Long>(16, 0.75f, true) {
@@ -18,8 +28,23 @@ class RelayListener : NotificationListenerService() {
             size > 500
     }
 
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        val adb = activeNotifications?.any { isAdbDebuggingNotification(it) } == true
+        adbConnected.set(adb)
+        Log.i(TAG, "listener connected, adbConnected=$adb")
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         if (sbn == null) return
+        if (isAdbDebuggingNotification(sbn)) {
+            adbConnected.set(true)
+            return
+        }
+        if (adbConnected.get()) {
+            Log.i(TAG, "adb host attached, not relaying ${sbn.packageName}")
+            return
+        }
         if (sbn.packageName == packageName) return
         if (sbn.packageName in Prefs.excludedPackages(this)) return
         if (!isDoNotDisturbActive()) return
@@ -53,9 +78,25 @@ class RelayListener : NotificationListenerService() {
         executor.execute { DiscordWebhook.send(webhook, label, title, body) }
     }
 
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+        if (sbn != null && isAdbDebuggingNotification(sbn)) {
+            adbConnected.set(false)
+            Log.i(TAG, "adb host detached, relaying again")
+        }
+    }
+
     override fun onDestroy() {
         executor.shutdown()
         super.onDestroy()
+    }
+
+    /**
+     * The system (pkg "android") posts this ongoing notification while an adb host is attached:
+     * key -1|android|26|null|1000, channel DEVELOPER_IMPORTANT (verified on the device).
+     */
+    private fun isAdbDebuggingNotification(sbn: StatusBarNotification): Boolean {
+        if (sbn.packageName != "android" || sbn.id != ADB_NOTIFICATION_ID) return false
+        return sbn.notification?.channelId == ADB_NOTIFICATION_CHANNEL
     }
 
     private fun isDoNotDisturbActive(): Boolean =
@@ -111,6 +152,9 @@ class RelayListener : NotificationListenerService() {
     }
 
     private companion object {
+        const val TAG = "NotificationRelay"
         const val DEDUPE_WINDOW_MS = 60_000L
+        const val ADB_NOTIFICATION_ID = 26
+        const val ADB_NOTIFICATION_CHANNEL = "DEVELOPER_IMPORTANT"
     }
 }

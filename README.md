@@ -5,4 +5,6 @@ adb shell am start -n dev.notificationrelay/.MainActivity
 ```
 
 And from there also grant it access to read notifications.
+
+It stays quiet while the phone is plugged in with USB debugging connected (the system's "USB debugging connected" notification), which is also when scrcpy is mirroring the screen to the computer.
 I just made it so I can see notifications on Discord on my Laptop when in school since my teach gets angry when I pull out my phone.
