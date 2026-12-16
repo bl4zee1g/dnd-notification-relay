@@ -6,6 +6,7 @@ import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
+import org.json.JSONObject
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -41,16 +42,9 @@ class RelayListener : NotificationListenerService() {
             adbConnected.set(true)
             return
         }
-        if (adbConnected.get()) {
-            Log.i(TAG, "adb host attached, not relaying ${sbn.packageName}")
-            return
-        }
         if (sbn.packageName == packageName) return
         if (sbn.packageName in Prefs.excludedPackages(this)) return
         if (!isDoNotDisturbActive()) return
-
-        val webhook = Prefs.webhook(this)
-        if (webhook.isEmpty()) return
 
         val notification = sbn.notification ?: return
         if (isSilent(sbn)) return
@@ -75,6 +69,19 @@ class RelayListener : NotificationListenerService() {
         }
 
         val label = appLabel(sbn.packageName)
+        if (adbConnected.get()) {
+            // An adb host is attached (scrcpy is mirroring): hand the notification to the
+            // PC-side phone-notifications watcher via logcat instead of the Discord webhook.
+            val payload = JSONObject()
+                .put("app", label)
+                .put("title", title)
+                .put("body", body)
+                .toString()
+            Log.i(TAG, "NOTIFY $payload")
+            return
+        }
+        val webhook = Prefs.webhook(this)
+        if (webhook.isEmpty()) return
         executor.execute { DiscordWebhook.send(webhook, label, title, body) }
     }
 
