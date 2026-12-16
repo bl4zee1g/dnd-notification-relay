@@ -6,5 +6,5 @@ adb shell am start -n dev.notificationrelay/.MainActivity
 
 And from there also grant it access to read notifications.
 
-While the phone is plugged in with USB debugging connected (the system's "USB debugging connected" notification — also when scrcpy is mirroring the screen to the computer), it logs matching notifications to logcat (`NotificationRelay`, prefix `NOTIFY <json>`) instead of posting to Discord. `~/.local/bin/phone-notifications` tails those over adb and shows them as desktop notifications via `notify-send` (quickshell).
+While the phone is plugged in with USB debugging connected (the system's "USB debugging connected" notification — also when scrcpy is mirroring the screen to the computer), it logs matching notifications to logcat (`NotificationRelay`, prefix `NOTIFY <json>` / `DISMISS <json>`) instead of posting to Discord. `~/.local/bin/phone-notifications` tails those over adb, shows them as desktop notifications via `notify-send` (quickshell), and closes the desktop notification when it disappears from the phone.
 I just made it so I can see notifications on Discord on my Laptop when in school since my teach gets angry when I pull out my phone.

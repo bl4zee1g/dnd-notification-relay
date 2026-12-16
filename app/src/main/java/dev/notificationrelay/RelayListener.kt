@@ -29,6 +29,16 @@ class RelayListener : NotificationListenerService() {
             size > 500
     }
 
+    /** Keys of notifications currently relayed to the PC (only while adb is attached). */
+    private val relayedIds = object : LinkedHashSet<String>() {
+        fun addBounded(id: String): Boolean {
+            remove(id)
+            add(id)
+            if (size > 500) remove(iterator().next())
+            return true
+        }
+    }
+
     override fun onListenerConnected() {
         super.onListenerConnected()
         val adb = activeNotifications?.any { isAdbDebuggingNotification(it) } == true
@@ -72,7 +82,10 @@ class RelayListener : NotificationListenerService() {
         if (adbConnected.get()) {
             // An adb host is attached (scrcpy is mirroring): hand the notification to the
             // PC-side phone-notifications watcher via logcat instead of the Discord webhook.
+            val id = sbn.key ?: return
+            relayedIds.addBounded(id)
             val payload = JSONObject()
+                .put("id", id)
                 .put("app", label)
                 .put("title", title)
                 .put("body", body)
@@ -86,9 +99,15 @@ class RelayListener : NotificationListenerService() {
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
-        if (sbn != null && isAdbDebuggingNotification(sbn)) {
+        if (sbn == null) return
+        if (isAdbDebuggingNotification(sbn)) {
             adbConnected.set(false)
             Log.i(TAG, "adb host detached, relaying again")
+            return
+        }
+        val id = sbn.key ?: return
+        if (relayedIds.remove(id)) {
+            Log.i(TAG, "DISMISS " + JSONObject().put("id", id))
         }
     }
 
