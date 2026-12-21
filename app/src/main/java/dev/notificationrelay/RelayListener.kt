@@ -2,6 +2,7 @@ package dev.notificationrelay
 
 import android.app.Notification
 import android.app.NotificationManager
+import android.os.Build
 import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -23,6 +24,15 @@ class RelayListener : NotificationListenerService() {
      */
     private val adbConnected = AtomicBoolean(false)
 
+    /**
+     * True while Digital Wellbeing's Bedtime mode is active. Bedtime mode turns on DND for
+     * itself, so DND alone cannot tell bedtime apart from a manual DND toggle. Digital Wellbeing
+     * has no public API for its state, but it posts an ongoing notification on channel
+     * "wind_down_notifications" for the whole time Bedtime mode is on: two actions ("Pause",
+     * "Turn off") when active, one action ("Restart bedtime") when paused/off.
+     */
+    private val bedtimeActive = AtomicBoolean(false)
+
     /** Fingerprint of (package, title, body) -> time it was last forwarded. */
     private val recentlySent = object : LinkedHashMap<Int, Long>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, Long>?): Boolean =
@@ -43,7 +53,11 @@ class RelayListener : NotificationListenerService() {
         super.onListenerConnected()
         val adb = activeNotifications?.any { isAdbDebuggingNotification(it) } == true
         adbConnected.set(adb)
-        Log.i(TAG, "listener connected, adbConnected=$adb")
+        val bedtime = activeNotifications?.any {
+            isBedtimeNotification(it) && it.notification?.actions?.size == 2
+        } == true
+        bedtimeActive.set(bedtime)
+        Log.i(TAG, "listener connected, adbConnected=$adb bedtimeActive=$bedtime")
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
@@ -52,9 +66,22 @@ class RelayListener : NotificationListenerService() {
             adbConnected.set(true)
             return
         }
+        if (isBedtimeNotification(sbn)) {
+            when (sbn.notification?.actions?.size) {
+                2 -> bedtimeActive.set(true)
+                1 -> bedtimeActive.set(false)
+            }
+            Log.i(TAG, "bedtime mode active=${bedtimeActive.get()}")
+            return
+        }
         if (sbn.packageName == packageName) return
         if (sbn.packageName in Prefs.excludedPackages(this)) return
+        if (bedtimeActive.get()) return
         if (!isDoNotDisturbActive()) return
+        if (isAutomaticDndRuleActive()) {
+            Log.i(TAG, "automatic DND rule active, not relaying")
+            return
+        }
 
         val notification = sbn.notification ?: return
         if (isSilent(sbn)) return
@@ -105,6 +132,11 @@ class RelayListener : NotificationListenerService() {
             Log.i(TAG, "adb host detached, relaying again")
             return
         }
+        if (isBedtimeNotification(sbn)) {
+            bedtimeActive.set(false)
+            Log.i(TAG, "bedtime mode off")
+            return
+        }
         val id = sbn.key ?: return
         if (relayedIds.remove(id)) {
             Log.i(TAG, "DISMISS " + JSONObject().put("id", id))
@@ -123,6 +155,28 @@ class RelayListener : NotificationListenerService() {
     private fun isAdbDebuggingNotification(sbn: StatusBarNotification): Boolean {
         if (sbn.packageName != "android" || sbn.id != ADB_NOTIFICATION_ID) return false
         return sbn.notification?.channelId == ADB_NOTIFICATION_CHANNEL
+    }
+
+    private fun isBedtimeNotification(sbn: StatusBarNotification): Boolean =
+        sbn.packageName == WELLBEING_PACKAGE &&
+            sbn.notification?.channelId == BEDTIME_CHANNEL
+
+    /**
+     * GrapheneOS/AOSP have no Digital Wellbeing; "Sleeping" is an automatic DND rule owned by
+     * the "android" package (EVERY_NIGHT_DEFAULT_RULE). Apps cannot read automatic rule states
+     * (getAutomaticZenRule* only returns rules they own), but getConsolidatedNotificationPolicy()
+     * returns the policy merged from whichever rule is active, while getNotificationPolicy()
+     * returns the manual DND policy. If DND is on and the two differ, an automatic rule (Sleeping,
+     * or any other schedule) is what turned DND on, not the manual toggle.
+     */
+    private fun isAutomaticDndRuleActive(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
+        val manager = getSystemService(NotificationManager::class.java) ?: return false
+        return try {
+            manager.consolidatedNotificationPolicy != manager.notificationPolicy
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun isDoNotDisturbActive(): Boolean =
@@ -182,5 +236,7 @@ class RelayListener : NotificationListenerService() {
         const val DEDUPE_WINDOW_MS = 60_000L
         const val ADB_NOTIFICATION_ID = 26
         const val ADB_NOTIFICATION_CHANNEL = "DEVELOPER_IMPORTANT"
+        const val WELLBEING_PACKAGE = "com.google.android.apps.wellbeing"
+        const val BEDTIME_CHANNEL = "wind_down_notifications"
     }
 }
