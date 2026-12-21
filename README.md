@@ -6,5 +6,5 @@ adb shell am start -n dev.notificationrelay/.MainActivity
 
 And from there also grant it access to read notifications.
 
-While the phone is plugged in with USB debugging connected (the system's "USB debugging connected" notification), it logs matching notifications to logcat (`NotificationRelay`, prefix `NOTIFY <json>` / `DISMISS <json>`) instead of posting to Discord.
+While the phone is plugged in with USB debugging connected (the system's "USB debugging connected" notification), it logs matching notifications to logcat (`NotificationRelay`, prefix `NOTIFY <json>` / `DISMISS <json>`) instead of posting to Discord. If you have phone-notifications script from releases running, it will try to intercept those and post them to notify-send thingy.
 I just made it so I can see notifications on Discord on my Laptop when in school since my teach gets angry when I pull out my phone.
