@@ -76,11 +76,13 @@ class RelayListener : NotificationListenerService() {
         }
         if (sbn.packageName == packageName) return
         if (sbn.packageName in Prefs.excludedPackages(this)) return
-        if (bedtimeActive.get()) return
-        if (!isDoNotDisturbActive()) return
-        if (isAutomaticDndRuleActive()) {
-            Log.i(TAG, "automatic DND rule active, not relaying")
-            return
+        if (!adbConnected.get()) {
+            if (bedtimeActive.get()) return
+            if (!isDoNotDisturbActive()) return
+            if (isAutomaticDndRuleActive()) {
+                Log.i(TAG, "automatic DND rule active, not relaying")
+                return
+            }
         }
 
         val notification = sbn.notification ?: return
