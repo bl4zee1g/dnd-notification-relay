@@ -86,6 +86,10 @@ class RelayListener : NotificationListenerService() {
         }
 
         val notification = sbn.notification ?: return
+        // Group summaries only aggregate the per-message notifications (WhatsApp posts one for
+        // every chat: title "Chat", body "N new messages" / "Sender: text"). Forwarding both
+        // shows each message twice on the PC, so drop the summary.
+        if (notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
         if (isSilent(sbn)) return
 
         val title = notification.extras
